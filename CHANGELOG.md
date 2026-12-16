@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.3.2
+- **No more "HTTP 500 instead of data" while a backup runs.** The progress check that failed once because the panel was busy stopped the view, although the backup went on and finished. Progress checks (backups and other jobs, WordPress install, migration) now wait and ask again for up to about two minutes.
+- Backups run with low CPU and disk priority (`nice`/`ionice`), so the panel and the websites stay responsive during a big backup.
+
 ## 4.3.1
 - **Fix: backups failed on live sites** with `tar: public_html/wp-content: file changed as we read it` / `ERROR: archive failed`. GNU tar exits with 1 when a file changes while it is copied (cache, logs) - the archive is still complete, so this is now a note, not a failure. Only exit code 2 or more (a real error) or an empty archive fails the backup.
 - Cache and temporary folders are no longer copied (`wp-content/cache`, `wp-content/litespeed`, `wp-content/et-cache`, `wp-content/upgrade*`, `wp-content/debug.log`): WordPress rebuilds them, and they changed during every backup.

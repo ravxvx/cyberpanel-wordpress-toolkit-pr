@@ -584,7 +584,9 @@
       if (d && d.ok === undefined && (d.error_message || d.errorMessage)) { throw new Error('CyberPanel blocked the request: ' + (d.error_message || d.errorMessage)); }
       if (d) { return d; }
       if (r.redirected && /login/i.test(r.url)) { throw new Error('Your panel session has expired - reload the page and log in again.'); }
-      throw new Error('The server answered HTTP ' + r.status + ' instead of data: ' + t.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200));
+      var err = new Error('The server answered HTTP ' + r.status + ' instead of data: ' + t.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200));
+      err.transient = r.status >= 500;   // panel busy for a moment (e.g. during a backup) - worth asking again
+      throw err;
     });
   }
   function post(url, data) {
@@ -595,6 +597,9 @@
     });
     return fetch(url, {method: 'POST', body: fd, credentials: 'same-origin', headers: {'X-Requested-With': 'XMLHttpRequest'}}).then(parseJson);
   }
+  // a status check that fails because the panel is busy for a moment is tried again instead of stopping
+  // the progress view (the job itself keeps running on the server either way)
+  function transient(err) { return !!(err && (err.transient || err instanceof TypeError)); }
   function setBusy(b) { busy = b; root.querySelectorAll('button').forEach(function (x) { if (x.id !== 'wptLogToggle' && !x.hasAttribute('data-main') && !x.hasAttribute('data-sub') && !x.hasAttribute('data-jump') && x.id !== 'wptBack' && x.id !== 'wptModalCancel') { x.disabled = b; } }); }
   function msg(type, text) {
     resEl.className = 'wpt-status s-' + type; resEl.innerHTML = ''; idleEl.style.display = 'none';
@@ -618,15 +623,19 @@
     return post(URLS.job, {action: action, domain: domain || '', extra: extra || ''}).then(function (d) {
       if (!d.ok) { throw new Error(d.error || 'Error'); }
       return new Promise(function (resolve, reject) {
-        var tries = 0;
+        var tries = 0, fails = 0;
         (function poll() {
           post(URLS.jobstatus, {action: action, domain: domain || '', nonce: d.nonce}).then(function (s) {
+            fails = 0;
             if (!s.ok) { reject(new Error(s.error || 'Status error')); return; }
             if (s.started && !quiet) { show(s.log.replace(/^LOGINURL\|.*$/mg, '(login link shown above)').replace(/^NEWPASS\|.*$/mg, '(password hidden)')); }
             if (s.done) { resolve({success: s.success, log: s.log}); return; }
             if (++tries > 600) { reject(new Error('Timed out. Check /var/log/wptoolkit/ on the server.')); return; }
             setTimeout(poll, 1500);
-          }).catch(reject);
+          }).catch(function (err) {
+            if (transient(err) && ++fails <= 40) { if (!quiet) { msg('info', 'The panel is busy - still waiting for the result...'); } setTimeout(poll, 3000); return; }
+            reject(err);
+          });
         })();
       });
     });
@@ -1109,9 +1118,10 @@
     var domain = data.domain;
     post(URLS.deploy, data).then(function (d) {
       if (!d.ok) { throw new Error(d.error); }
-      var tries = 0;
+      var tries = 0, fails = 0;
       (function poll() {
         post(URLS.status, {domain: domain}).then(function (s) {
+          fails = 0;
           if (!s.ok) { throw new Error(s.error); }
           show(s.log);
           if (s.done) {
@@ -1119,7 +1129,10 @@
             setBusy(false); if (s.success) { loadList(); }
           } else if (++tries > 200) { msg('warn', 'Still running - check /var/log/wptoolkit/' + domain + '.log'); setBusy(false); }
           else { setTimeout(poll, 2000); }
-        }).catch(function (err) { msg('bad', err.message); setBusy(false); });
+        }).catch(function (err) {
+          if (transient(err) && ++fails <= 40) { setTimeout(poll, 3000); return; }
+          msg('bad', err.message); setBusy(false);
+        });
       })();
     }).catch(function (err) { msg('bad', err.message); setBusy(false); });
   });
@@ -1130,9 +1143,10 @@
 
   // ---- migration: shared polling, upload and server-folder sources ----
   function pollMigrate(domain, nonce) {
-    var tries = 0;
+    var tries = 0, fails = 0;
     (function poll() {
       post(URLS.jobstatus, {action: 'migrate', domain: domain, nonce: nonce}).then(function (st) {
+        fails = 0;
         if (!st.ok) { throw new Error(st.error || 'Migration status error'); }
         if (st.started) { show(st.log); }
         if (st.done) {
@@ -1141,7 +1155,10 @@
         }
         if (++tries > 3600) { throw new Error('Migration is taking longer than expected. Read /var/log/wptoolkit/job-migrate-' + domain + '.log'); }
         setTimeout(poll, 2000);
-      }).catch(function (err) { msg('bad', err.message); setBusy(false); });
+      }).catch(function (err) {
+        if (transient(err) && ++fails <= 40) { setTimeout(poll, 3000); return; }
+        msg('bad', err.message); setBusy(false);
+      });
     })();
   }
   function migrateReady() {
