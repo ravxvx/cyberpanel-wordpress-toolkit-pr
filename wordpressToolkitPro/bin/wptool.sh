@@ -143,8 +143,19 @@ do_backup(){   # prints path of the new archive in BACKUP_FILE
   "$DUMPBIN" -uroot --single-transaction --default-character-set=utf8mb4 "$dbname" > "$tmp/db.sql" \
     || { rm -rf "$tmp"; fail "database dump failed"; }
   BACKUP_FILE="$BACKUPROOT/$DOMAIN/$DOMAIN-$ts.tar.gz"
-  tar -czf "$BACKUP_FILE" -C "$tmp" db.sql -C "$HOMEDIR" public_html \
-    || { rm -rf "$tmp" "$BACKUP_FILE"; fail "archive failed"; }
+  # A live site writes files all the time (cache, logs, sessions). GNU tar then exits with 1 ("file changed
+  # as we read it") but the archive is complete - only 2 or more is a real failure. Cache and temporary
+  # folders are left out: they are rebuilt by WordPress and only make the copy bigger.
+  local rc=0
+  tar -czf "$BACKUP_FILE" --warning=no-file-changed --warning=no-file-removed \
+    --exclude='public_html/wp-content/cache' --exclude='public_html/wp-content/litespeed' \
+    --exclude='public_html/wp-content/upgrade' --exclude='public_html/wp-content/upgrade-temp-backup' \
+    --exclude='public_html/wp-content/debug.log' --exclude='public_html/wp-content/et-cache' \
+    -C "$tmp" db.sql -C "$HOMEDIR" public_html || rc=$?
+  if [ "$rc" -ge 2 ] || [ ! -s "$BACKUP_FILE" ]; then
+    rm -rf "$tmp" "$BACKUP_FILE"; fail "archive failed (tar exit $rc)"
+  fi
+  [ "$rc" -eq 1 ] && echo "Note: some files changed while they were copied (normal on a live site); the backup is complete."
   rm -rf "$tmp"
   tar -tzf "$BACKUP_FILE" >/dev/null 2>&1 || fail "archive verification failed"
   echo "Backup saved: $BACKUP_FILE ($(du -h "$BACKUP_FILE" | cut -f1))"

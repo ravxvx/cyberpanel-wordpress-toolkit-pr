@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.3.1
+- **Fix: backups failed on live sites** with `tar: public_html/wp-content: file changed as we read it` / `ERROR: archive failed`. GNU tar exits with 1 when a file changes while it is copied (cache, logs) - the archive is still complete, so this is now a note, not a failure. Only exit code 2 or more (a real error) or an empty archive fails the backup.
+- Cache and temporary folders are no longer copied (`wp-content/cache`, `wp-content/litespeed`, `wp-content/et-cache`, `wp-content/upgrade*`, `wp-content/debug.log`): WordPress rebuilds them, and they changed during every backup.
+
 ## 4.3.0
 - **Much faster site list.** The list no longer runs six WP-CLI commands per site one after another (one of them loaded every plugin, two asked wordpress.org for updates). It now reads the WordPress version from `version.php`, gets the address and language in one WP-CLI call without plugins, and checks all sites in parallel.
 - **Update counts load in the background** (parallel, without loading plugins, 2-minute timeout per command) and are cached for 6 hours; they are refreshed for a site after updates or plugin changes, and *Refresh list* checks everything again. Until they arrive the list shows "Checking updates...".
