@@ -379,7 +379,10 @@
   <!-- ============ BACKUPS ============ -->
   <section class="wpt-pane" data-pane="backups">
     <div class="wpt-card">
-      <div class="wpt-title">Scheduled backups <small>Run at 03:15 server time (weekly: Sunday)</small></div>
+      <div class="wpt-title" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+        <span>Scheduled backups <small>Run at 03:15 server time (weekly: Sunday)</small></span>
+        <button type="button" class="wpt-btn" id="wptBackupAll"><i class="fas fa-box-archive"></i> Back up all sites now</button>
+      </div>
       <div class="wpt-scroll">
         <table class="wpt-table" id="wptSchedTable">
           <thead><tr><th>Site</th><th>Frequency</th><th>Keep newest</th><th>Last backup</th><th></th></tr></thead>
@@ -851,13 +854,34 @@
         [2, 3, 5, 7, 10, 14, 21, 30, 60].forEach(function (k) { var x = el('option', '', String(k)); x.value = String(k); ksel.appendChild(x); });
         if (!ksel.querySelector('option[value="' + p[3] + '"]')) { var xo = el('option', '', p[3]); xo.value = p[3]; ksel.appendChild(xo); }
         ksel.value = p[3]; td(tr, ksel); td(tr, p[4] || 'never');
-        td(tr, btn('Save', 'fa-floppy-disk', 'primary', function () { op('setsched', dom, fsel.value + ':' + ksel.value, {label: 'Save schedule'}); }));
+        var acts = td(tr, null); acts.style.whiteSpace = 'nowrap';
+        acts.appendChild(btn('Save', 'fa-floppy-disk', 'primary', function () { op('setsched', dom, fsel.value + ':' + ksel.value, {label: 'Save schedule'}); }));
+        acts.appendChild(document.createTextNode(' '));
+        acts.appendChild(btn('Back up now', 'fa-box-archive', '', function () {
+          op('backup', dom, '', {label: 'Backup'}).then(function (r) { if (r && r.success) { loadSched(); } });
+        }));
         tb.appendChild(tr);
       });
       if (!rows.length) { tb.innerHTML = '<tr><td colspan="5" class="wpt-empty">No WordPress sites found.</td></tr>'; }
       msg('ok', 'Backup schedule loaded.');
     }});
   }
+
+  // one site after another (never two big archives at once); stops at the first failure
+  $('wptBackupAll').addEventListener('click', function () {
+    if (busy) { return; }
+    var doms = Array.prototype.map.call(document.querySelectorAll('#wptSchedTable tbody tr'), function (tr) { return tr.firstChild ? tr.firstChild.textContent : ''; })
+      .filter(function (d) { return /^[a-z0-9.-]+\.[a-z]{2,}$/.test(d); });
+    if (!doms.length || !window.confirm('Back up all ' + doms.length + ' sites now, one after another? Big sites take a few minutes each.')) { return; }
+    var i = 0, okN = 0;
+    (function next() {
+      if (i >= doms.length) { msg(okN === doms.length ? 'ok' : 'bad', okN + ' of ' + doms.length + ' backups finished.'); loadSched(); return; }
+      var d = doms[i++];
+      op('backup', d, '', {label: 'Backup ' + i + '/' + doms.length}).then(function (r) {
+        if (r && r.success) { okN++; next(); } else { msg('bad', 'Backup of ' + d + ' failed - see the log. The other sites were not started.'); loadSched(); }
+      });
+    })();
+  });
 
   /* ---------- plugins ---------- */
   function loadPlugins() {

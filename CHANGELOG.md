@@ -2,6 +2,7 @@
 
 ## 4.3.2
 - **No more "HTTP 500 instead of data" while a backup runs.** The progress check that failed once because the panel was busy stopped the view, although the backup went on and finished. Progress checks (backups and other jobs, WordPress install, migration) now wait and ask again for up to about two minutes.
+- **Back up now** button for every site in *Backups > Scheduled backups*, and **Back up all sites now** (one site after another, stops at the first failure). "Last backup" refreshes when it is done.
 - Backups run with low CPU and disk priority (`nice`/`ionice`), so the panel and the websites stay responsive during a big backup.
 
 ## 4.3.1
