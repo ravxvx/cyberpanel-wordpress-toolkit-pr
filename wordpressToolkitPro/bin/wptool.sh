@@ -140,14 +140,15 @@ do_backup(){   # prints path of the new archive in BACKUP_FILE
   dbname="$(wpd "$DIR" config get DB_NAME --skip-plugins --skip-themes 2>/dev/null | tail -1)"
   [ -n "$dbname" ] || fail "cannot read DB_NAME from wp-config.php"
   tmp="$(mktemp -d "$BACKUPROOT/.tmp.XXXXXX")"
-  "$DUMPBIN" -uroot --single-transaction --default-character-set=utf8mb4 "$dbname" > "$tmp/db.sql" \
+  # low CPU and disk priority, so the panel and the websites stay responsive while a backup runs
+  nice -n 10 ionice -c3 "$DUMPBIN" -uroot --single-transaction --default-character-set=utf8mb4 "$dbname" > "$tmp/db.sql" \
     || { rm -rf "$tmp"; fail "database dump failed"; }
   BACKUP_FILE="$BACKUPROOT/$DOMAIN/$DOMAIN-$ts.tar.gz"
   # A live site writes files all the time (cache, logs, sessions). GNU tar then exits with 1 ("file changed
   # as we read it") but the archive is complete - only 2 or more is a real failure. Cache and temporary
   # folders are left out: they are rebuilt by WordPress and only make the copy bigger.
   local rc=0
-  tar -czf "$BACKUP_FILE" --warning=no-file-changed --warning=no-file-removed \
+  nice -n 10 ionice -c3 tar -czf "$BACKUP_FILE" --warning=no-file-changed --warning=no-file-removed \
     --exclude='public_html/wp-content/cache' --exclude='public_html/wp-content/litespeed' \
     --exclude='public_html/wp-content/upgrade' --exclude='public_html/wp-content/upgrade-temp-backup' \
     --exclude='public_html/wp-content/debug.log' --exclude='public_html/wp-content/et-cache' \
